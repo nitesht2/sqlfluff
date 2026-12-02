@@ -1,0 +1,183 @@
+# YML test files are auto-generated from SQL files and should not be edited by
+# hand. To help enforce this, the "hash" field in the file must match a hash
+# computed by SQLFluff when running the tests. Please run
+# `python test/generate_parse_fixture_yml.py`  to generate them after adding or
+# altering SQL files.
+_hash: 2fedc953ef280ca60dd0908cb85f99f0aebcfd03b5ccaf9b1aa3b99590d2518a
+file:
+- bteq_statement:
+    bteq_dot: .
+    keyword: LOGON
+    bteq_logon_string:
+    - bteq_filename:
+      - bteq_argument: tdpid
+      - slash: /
+      - bteq_argument: etl_user
+    - comma: ','
+    - bteq_filename:
+        bteq_argument: secret
+- bteq_statement:
+    bteq_dot: .
+    keyword: SET
+    bteq_argument: WIDTH
+    numeric_literal: '200'
+- bteq_statement:
+    bteq_dot: .
+    keyword: SET
+    bteq_argument: SEPARATOR
+    quoted_literal: "'|'"
+- bteq_statement:
+  - bteq_dot: .
+  - keyword: SET
+  - bteq_argument: ERROROUT
+  - bteq_argument: STDOUT
+- statement:
+    database_statement:
+      keyword: DATABASE
+      database_reference:
+        naked_identifier: sales
+- statement_terminator: ;
+- statement:
+    select_statement:
+      select_clause:
+      - keyword: SELECT
+      - select_clause_element:
+          column_reference:
+            naked_identifier: order_id
+      - comma: ','
+      - select_clause_element:
+          column_reference:
+            naked_identifier: amount
+      from_clause:
+        keyword: FROM
+        from_expression:
+          from_expression_element:
+            table_expression:
+              table_reference:
+                naked_identifier: orders
+      where_clause:
+        keyword: WHERE
+        expression:
+          column_reference:
+            naked_identifier: amount
+          comparison_operator:
+            raw_comparison_operator: '>'
+          numeric_literal: '100'
+- statement_terminator: ;
+- bteq_statement:
+  - bteq_dot: .
+  - keyword: IF
+  - keyword: ERRORCODE
+  - comparison_operator:
+    - raw_comparison_operator: <
+    - raw_comparison_operator: '>'
+  - numeric_literal: '0'
+  - keyword: THEN
+  - bteq_statement:
+      bteq_dot: .
+      keyword: QUIT
+      numeric_literal: '8'
+- bteq_statement:
+  - bteq_dot: .
+  - keyword: IF
+  - keyword: ACTIVITYCOUNT
+  - comparison_operator:
+      raw_comparison_operator: '='
+  - numeric_literal: '0'
+  - keyword: THEN
+  - bteq_statement:
+      bteq_dot: .
+      keyword: GOTO
+      bteq_argument: no_rows
+- bteq_statement:
+  - bteq_dot: .
+  - keyword: EXPORT
+  - keyword: REPORT
+  - keyword: FILE
+  - comparison_operator:
+      raw_comparison_operator: '='
+  - bteq_filename:
+    - bteq_argument: reports
+    - slash: /
+    - bteq_argument: orders
+    - dot: .
+    - bteq_argument: txt
+- statement:
+    select_statement:
+      select_clause:
+        keyword: SELECT
+        select_clause_element:
+          function:
+            function_name:
+              function_name_identifier: COUNT
+            function_contents:
+              bracketed:
+                start_bracket: (
+                star: '*'
+                end_bracket: )
+      from_clause:
+        keyword: FROM
+        from_expression:
+          from_expression_element:
+            table_expression:
+              table_reference:
+                naked_identifier: orders
+- statement_terminator: ;
+- bteq_statement:
+  - bteq_dot: .
+  - keyword: EXPORT
+  - keyword: RESET
+- bteq_statement:
+  - bteq_dot: .
+  - keyword: IMPORT
+  - keyword: VARTEXT
+  - quoted_literal: "','"
+  - keyword: FILE
+  - comparison_operator:
+      raw_comparison_operator: '='
+  - bteq_filename:
+    - bteq_argument: data
+    - dot: .
+    - bteq_argument: csv
+- bteq_statement:
+    bteq_dot: .
+    keyword: REPEAT
+    star: '*'
+- statement:
+    insert_statement:
+    - keyword: INSERT
+    - keyword: INTO
+    - table_reference:
+        naked_identifier: staging_orders
+    - values_clause:
+        keyword: VALUES
+        bracketed:
+        - start_bracket: (
+        - numeric_literal: '1'
+        - comma: ','
+        - numeric_literal: '2'
+        - end_bracket: )
+- statement_terminator: ;
+- bteq_statement:
+  - bteq_dot: .
+  - keyword: RUN
+  - keyword: FILE
+  - comparison_operator:
+      raw_comparison_operator: '='
+  - bteq_filename:
+    - bteq_argument: scripts
+    - slash: /
+    - bteq_argument: post_load
+    - dot: .
+    - bteq_argument: sql
+- bteq_statement:
+    bteq_dot: .
+    keyword: LABEL
+    bteq_argument: no_rows
+- bteq_statement:
+    bteq_dot: .
+    keyword: LOGOFF
+- bteq_statement:
+    bteq_dot: .
+    keyword: QUIT
+    numeric_literal: '0'

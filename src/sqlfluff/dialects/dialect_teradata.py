@@ -13,6 +13,7 @@ from sqlfluff.core.parser import (
     AnyNumberOf,
     AnySetOf,
     Anything,
+    BaseFileSegment,
     BaseSegment,
     Bracketed,
     CodeSegment,
@@ -30,6 +31,7 @@ from sqlfluff.core.parser import (
     RegexLexer,
     Sequence,
     StringParser,
+    SymbolSegment,
     TypedParser,
 )
 from sqlfluff.dialects import dialect_ansi as ansi
@@ -78,6 +80,7 @@ teradata_dialect.sets("unreserved_keywords").update(
         "FORMAT",
         "HASH",
         "IMPORT",
+        "INDICDATA",
         "JOURNAL",
         "LABEL",
         "LOGON",
@@ -94,6 +97,7 @@ teradata_dialect.sets("unreserved_keywords").update(
         "PROTECTION",
         "QUERY_BAND",
         "QUIT",
+        "REPORT",
         "RUN",
         "SAMPLE",
         "SEL",
@@ -103,6 +107,7 @@ teradata_dialect.sets("unreserved_keywords").update(
         "STATISTICS",
         "SUMMARY",
         "THRESHOLD",
+        "VARTEXT",
     ]
 )
 
@@ -190,50 +195,24 @@ teradata_dialect.add(
     # works where a boolean is expected (e.g. inside CASE WHEN).
     # https://docs.teradata.com/r/kmuOwjp1zEYg98JsB8fu_A/3VIgdwHNVU~tsnNiIR1aEw
     OverlapsOperatorSegment=StringParser("OVERLAPS", ComparisonOperatorSegment),
+    # The dot that starts a BTEQ command (e.g. ``.QUIT``). Typed separately
+    # from a dot accessor so layout rules keep the space in
+    # ``.IF ERRORCODE <> 0 THEN .QUIT``.
+    BteqDotSegment=StringParser(".", SymbolSegment, type="bteq_dot"),
+    # A bare word argument to a BTEQ command (option name, label, file name).
+    # BTEQ arguments are not SQL identifiers, so give them their own type to
+    # keep identifier rules (e.g. capitalisation) from rewriting them.
+    BteqArgumentSegment=TypedParser("word", CodeSegment, type="bteq_argument"),
+    # BTEQ ``FILE = <path>`` argument, e.g. ``.EXPORT REPORT FILE = out.txt``.
+    BteqFileArgumentGrammar=Sequence(
+        "FILE",
+        Ref("EqualsSegment"),
+        OneOf(Ref("QuotedLiteralSegment"), Ref("BteqFilePathSegment")),
+    ),
 )
 
 
 # BTEQ statement
-class BteqKeyWordSegment(BaseSegment):
-    """Bteq Keywords.
-
-    Often a string with a dot, sometimes followed by a Literal
-
-    LOGON - Used to log into Teradata system.
-    ACTIVITYCOUNT - Returns the number of rows affected by the previous query.
-    ERRORCODE - Returns the status code of the previous query.
-    DATABASE - Sets the default database.
-    LABEL - Assigns a label to a set of SQL commands.
-    RUN FILE - Executes the query contained in a file.
-    GOTO - Transfers control to a label.
-    LOGOFF - Logs off from database and terminates all sessions.
-    IMPORT - Specifies the input file path.
-    EXPORT - Specifies the output file path and initiates the export.
-    """
-
-    type = "bteq_key_word_segment"
-    match_grammar = Sequence(
-        Ref("DotSegment", optional=True),
-        OneOf(
-            "IF",
-            "THEN",
-            "LOGON",
-            "ACTIVITYCOUNT",
-            "ERRORCODE",
-            "DATABASE",
-            "LABEL",
-            "GOTO",
-            "LOGOFF",
-            "IMPORT",
-            "EXPORT",
-            "RUN",
-            "QUIT",
-            "ACTIVITYCOUNT",
-        ),
-        Ref("LiteralGrammar", optional=True),
-    )
-
-
 class BteqFilePathSegment(BaseSegment):
     """An unquoted file path used by BTEQ commands such as ``.RUN FILE=``.
 
@@ -242,9 +221,9 @@ class BteqFilePathSegment(BaseSegment):
     existing tokens rather than lexing paths as a single token.
     """
 
-    type = "bteq_file_path"
+    type = "bteq_filename"
     match_grammar = AnyNumberOf(
-        Ref("SingleIdentifierGrammar"),
+        Ref("BteqArgumentSegment"),
         Ref("DotSegment"),
         Ref("SlashSegment"),
         min_times=1,
@@ -252,34 +231,105 @@ class BteqFilePathSegment(BaseSegment):
     )
 
 
+class BteqLogonStringSegment(BaseSegment):
+    """The logon string of a BTEQ ``.LOGON`` command.
+
+    ``tdpid/username,password``
+    """
+
+    type = "bteq_logon_string"
+    match_grammar = Sequence(
+        Ref("BteqFilePathSegment"),
+        Sequence(
+            Ref("CommaSegment"),
+            OneOf(Ref("QuotedLiteralSegment"), Ref("BteqFilePathSegment")),
+            optional=True,
+        ),
+    )
+
+
 class BteqStatementSegment(BaseSegment):
-    """Bteq statements start with a dot, followed by a Keyword.
+    """A BTEQ command: a dot followed by a command keyword and its arguments.
 
-    Non exhaustive and maybe catching too many statements?
+    BTEQ commands are terminated by the end of the line rather than by a
+    semicolon (see ``FileSegment``). Non exhaustive, e.g.:
 
-    # BTEQ commands
-    .if errorcode > 0 then .quit 2
-    .IF ACTIVITYCOUNT = 0 THEN .QUIT
+    .LOGON tdpid/username,password
+    .SET WIDTH 200
+    .IF ERRORCODE <> 0 THEN .QUIT 8
+    .IF ACTIVITYCOUNT = 0 THEN .GOTO no_rows
+    .EXPORT REPORT FILE = out.txt
+    .IMPORT VARTEXT ',' FILE = data.csv
     .RUN FILE=POSTING
+    .LABEL no_rows
+    .LOGOFF
+    .QUIT 0
+
+    https://docs.teradata.com/r/Enterprise_IntelliFlex-VMware/Basic-Teradata-Query-Reference-17.20/BTEQ-Commands
     """
 
     type = "bteq_statement"
     match_grammar = Sequence(
-        Ref("DotSegment"),
-        Ref("BteqKeyWordSegment"),
-        AnyNumberOf(
-            Ref("BteqKeyWordSegment"),
-            # FILE=<path> argument, e.g. `.RUN FILE=POSTING`.
+        Ref("BteqDotSegment"),
+        OneOf(
+            # .LOGON tdpid/username,password
+            Sequence("LOGON", Ref("BteqLogonStringSegment")),
+            # .LOGOFF
+            "LOGOFF",
+            # .QUIT, .QUIT 8
+            Sequence("QUIT", Ref("NumericLiteralSegment", optional=True)),
+            # .SET WIDTH 200, .SET SEPARATOR '|', .SET ERROROUT STDOUT
             Sequence(
-                "FILE",
-                Ref("EqualsSegment"),
-                OneOf(Ref("QuotedLiteralSegment"), Ref("BteqFilePathSegment")),
+                "SET",
+                Ref("BteqArgumentSegment"),
+                OneOf(
+                    Ref("LiteralGrammar"),
+                    "ON",
+                    "OFF",
+                    Ref("BteqArgumentSegment"),
+                ),
             ),
-            # if ... then: the ...
+            # .IF ERRORCODE <> 0 THEN .QUIT 8
+            # .IF ACTIVITYCOUNT = 0 THEN .GOTO no_rows
             Sequence(
-                Ref("ComparisonOperatorGrammar"), Ref("LiteralGrammar"), optional=True
+                "IF",
+                OneOf("ERRORCODE", "ACTIVITYCOUNT"),
+                Ref("ComparisonOperatorGrammar"),
+                Ref("NumericLiteralSegment"),
+                "THEN",
+                Ref("BteqStatementSegment"),
             ),
-            optional=True,
+            # .LABEL no_rows, .GOTO no_rows
+            Sequence(OneOf("LABEL", "GOTO"), Ref("BteqArgumentSegment")),
+            # .RUN FILE=POSTING
+            Sequence("RUN", Ref("BteqFileArgumentGrammar")),
+            # .EXPORT RESET, .EXPORT REPORT FILE = out.txt
+            Sequence(
+                "EXPORT",
+                OneOf(
+                    "RESET",
+                    Sequence(
+                        OneOf("DATA", "INDICDATA", "REPORT"),
+                        Ref("BteqFileArgumentGrammar"),
+                    ),
+                ),
+            ),
+            # .IMPORT VARTEXT ',' FILE = data.csv
+            Sequence(
+                "IMPORT",
+                OneOf(
+                    "DATA",
+                    "INDICDATA",
+                    "REPORT",
+                    Sequence("VARTEXT", Ref("QuotedLiteralSegment", optional=True)),
+                ),
+                Ref("BteqFileArgumentGrammar"),
+            ),
+            # .REPEAT *, .REPEAT 10
+            Sequence(
+                "REPEAT",
+                OneOf(Ref("StarSegment"), Ref("NumericLiteralSegment")),
+            ),
         ),
     )
 
@@ -855,7 +905,6 @@ class StatementSegment(ansi.StatementSegment):
     match_grammar = ansi.StatementSegment.match_grammar.copy(
         insert=[
             Ref("TdCollectStatisticsStatementSegment"),
-            Ref("BteqStatementSegment"),
             Ref("TdRenameStatementSegment"),
             Ref("QualifyClauseSegment"),
             Ref("TdCommentStatementSegment"),
@@ -863,6 +912,32 @@ class StatementSegment(ansi.StatementSegment):
             Ref("SetSessionStatementSegment"),
             Ref("SetQueryBandStatementSegment"),
         ],
+    )
+
+
+class FileSegment(BaseFileSegment):
+    """A segment representing a whole file or script.
+
+    This is also the default "root" segment of the dialect,
+    and so is usually instantiated directly. It therefore
+    has no match_grammar.
+
+    Override ANSI to allow BTEQ dot-commands (e.g. ``.LOGON``, ``.RUN FILE=``,
+    ``.IF ERRORCODE <> 0 THEN .QUIT``) at the file level without requiring a
+    semicolon delimiter. BTEQ commands are terminated by the end of the line,
+    so scripts commonly interleave them with semicolon-delimited SQL.
+    https://docs.teradata.com/r/Enterprise_IntelliFlex-VMware/Basic-Teradata-Query-Reference-17.20/BTEQ-Commands
+    """
+
+    match_grammar = AnyNumberOf(
+        Ref("DelimiterGrammar"),
+        Ref("BteqStatementSegment"),
+        Delimited(
+            Ref("StatementSegment"),
+            delimiter=AnyNumberOf(Ref("DelimiterGrammar"), min_times=1),
+            allow_gaps=True,
+            allow_trailing=True,
+        ),
     )
 
 
